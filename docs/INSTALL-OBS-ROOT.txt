@@ -13,8 +13,21 @@ INSTALLER (STANDARD OR PORTABLE OBS)
 4. Select the folder containing bin, data, and obs-plugins.
    Examples: C:\Program Files\obs-studio or D:\OBS-Portable.
    Do not select bin, 64bit, or obs-plugins themselves.
-5. Click Next, review the destination paths, then click Install.
-6. Start OBS and open Tools > VBAN Stream Settings.
+5. On the Windows Firewall page, tick "Allow incoming VBAN audio and video
+   through Windows Firewall" if you want this OBS copy to receive streams
+   from your local subnet on Private networks. Use the UDP listen port shown
+   under Tools > VBAN Stream Settings > VBAN Audio. The default is 6980.
+   Leave the box clear to keep current firewall rules.
+6. Review the paths and firewall choice, then click Install.
+7. Start OBS and open Tools > VBAN Stream Settings.
+
+The firewall option applies to bin\64bit\obs64.exe in the folder you selected.
+Audio and video inputs share this port. Setup does not change the plugin's
+listen port or create outbound rules. If you change the port later, run setup
+again for the same folder, tick the box and enter the new port.
+
+To find the rule, press Win+R, enter wf.msc and open Inbound Rules. Look for
+"VBAN Stream - OBS" and check the program path to identify the correct copy.
 
 Both options place the plugin DLL in:
 <OBS folder>\obs-plugins\64bit\obs-vban-audio.dll
@@ -86,9 +99,12 @@ Keep only one installed copy. Existing stream selections and settings are retain
 
 Installer users: close OBS, then use Windows Settings > Apps > Installed apps >
 VBAN Stream for a standard installation. For portable OBS, run unins000.exe
-inside <OBS folder>\data\obs-plugins\obs-vban-audio. The uninstaller removes only
-its installed files and preserves OBS settings and unrelated files. If you move
-the OBS folder, run the installer again for the new location before uninstalling.
+inside <OBS folder>\data\obs-plugins\obs-vban-audio. The uninstaller removes
+the installed files and the setup-managed firewall rule for that OBS copy.
+It preserves OBS settings, unrelated files and other firewall rules.
+Before moving portable OBS, uninstall the plugin and reinstall at the new
+location. If you already moved it, run setup again for the new folder and
+remove the old path's rule in wf.msc if you no longer use that copy.
 
 Manual ZIP users: close OBS and remove this plugin's DLL and data folder, or its
 ProgramData plugin folder, depending on the layout used.

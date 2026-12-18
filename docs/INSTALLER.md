@@ -1,7 +1,6 @@
 # Windows installer
 
-The EXE is the dark installer package for the 0.3.0 pre-release. It contains the
-same tested plugin DLL as the ZIP downloads.
+The Windows setup EXE uses the same plugin DLL as the OBS-root ZIP.
 
 ## Build
 
@@ -21,7 +20,7 @@ Packaging also converts the existing plugin PNG into a multi-resolution Windows
 ICO and embeds it in Setup/Uninstall. The Installed apps entry uses the uninstaller's
 matching icon. All seven ICO frame payloads were verified in the compiled setup EXE.
 
-Output: `dist\vban-stream-0.3.0-windows-x64-setup.exe`.
+The default output is `dist\vban-stream-<version>-windows-x64-setup.exe`.
 
 ## Appearance
 
@@ -61,7 +60,8 @@ browsing remain unverified. No GitHub release asset was replaced.
 - Both choices use the OBS-root file layout. Standard mode additionally registers
   a Windows Installed apps entry. Portable mode keeps the uninstaller local.
 - Setup requests administrator privileges by default so it can write protected
-  folders. It neither launches OBS nor changes firewall, network or audio settings.
+  folders and optionally configure Windows Firewall. Setup leaves OBS closed and
+  preserves audio settings.
 - A read-only Windows process query blocks installation/removal while OBS runs.
   Setup never automatically terminates OBS.
 - Standard mode blocks if the usual ProgramData copy is present, avoiding a second
@@ -78,6 +78,30 @@ on reinstall, so it records only that root, not paths from an earlier location.
 When changing the payload list in a future release, review cleanup of obsolete
 plugin-owned files explicitly.
 
+## Windows Firewall
+
+Both modes offer **Allow incoming VBAN audio and video through Windows Firewall**
+after folder selection. The box starts unchecked. Leaving it clear preserves
+existing rules, including a previous setup rule. Check it to create or update
+one inbound UDP rule for the selected `bin\64bit\obs64.exe`. The rule allows
+only the local subnet on Private networks. Setup leaves other rules alone.
+
+Use the **UDP listen port** from **Tools > VBAN Stream Settings > VBAN Audio**
+(default 6980). Setup accepts 1 through 65535 and leaves the plugin configuration
+unchanged. Audio and video share this port. Run setup again with the box checked
+to update it. The rule name starts with `VBAN Stream - OBS` and ends with an
+identifier derived from the executable path, so each portable copy is separate.
+
+Uninstall removes the matching rule. If you move portable OBS, the new folder
+has a different rule. Check the old program path in `wf.msc` before removing
+a leftover rule. Setup skips ambiguous names and rules with mismatched ownership
+or network scope and reports the problem.
+
+For an unattended administrator install, `/FIREWALLPORT=6980` opts in.
+Omit the switch to preserve existing rules. `/CURRENTUSER` cannot request a
+rule. Exit code 10 means the plugin installed but firewall configuration failed.
+Check the setup log and the inbound rule in Windows Firewall.
+
 ## Validation
 
 Run:
@@ -91,6 +115,13 @@ The script runs the exact release EXE using `/CURRENTUSER` and explicit isolated
 destinations under `build_installer`. It does not start OBS. It refuses to run
 over an existing current-user uninstall registration and removes the temporary
 registration through the uninstaller.
+
+Add `-TestFirewallRules` to compile and run `tests/installer-firewall.iss`
+with Inno Setup. It tests detached Windows rule objects in an in-memory
+collection. Neither test writes to the system firewall. To verify live behavior
+on a test PC, opt in for two different OBS folders, check both program paths
+and port scopes in `wf.msc`, change one port by rerunning setup and uninstall
+each copy separately. Confirm that only the corresponding rule changes.
 
 53 checks passed for the final 0.2.5 installer:
 

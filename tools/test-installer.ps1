@@ -1,4 +1,8 @@
-param([string]$SetupPath = '', [string]$ExpectedDllPath = '', [switch]$RequireSigned)
+param(
+    [string]$SetupPath = '', [string]$ExpectedDllPath = '', [switch]$RequireSigned,
+    [switch]$TestFirewallRules,
+    [string]$InnoCompiler = (Join-Path ([Environment]::GetFolderPath('ProgramFilesX86')) 'Inno Setup 6\ISCC.exe')
+)
 $ErrorActionPreference = 'Stop'
 $repoRoot = Split-Path $PSScriptRoot -Parent
 $version = (Get-Content -LiteralPath (Join-Path $repoRoot 'buildspec.json') -Raw | ConvertFrom-Json).version
@@ -29,13 +33,26 @@ if ($RequireSigned) {
     Assert-Signed $expectedDll
     Assert-Signed $SetupPath
 }
-function Run-Setup([string]$Mode, [string]$Root, [string]$Label, [bool]$ExpectSuccess) {
+if ($TestFirewallRules) {
+    & $InnoCompiler /Q ("/O" + $testRoot) (Join-Path $repoRoot 'tests\installer-firewall.iss')
+    if ($LASTEXITCODE -ne 0) { throw 'Could not compile firewall tests.' }
+    $log = Join-Path $testRoot 'firewall-checks.log'
+    $process = Start-Process -FilePath (Join-Path $testRoot 'firewall-checks.exe') -ArgumentList @(
+        '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART',('/LOG="' + $log + '"')
+    ) -WindowStyle Hidden -PassThru -Wait
+    Assert-Check ($process.ExitCode -eq 0 -and (Select-String -LiteralPath $log -SimpleMatch 'PASS: Firewall checks complete' -Quiet)) "Firewall checks failed: $log"
+}
+function Run-Setup([string]$Mode, [string]$Root, [string]$Label, [bool]$ExpectSuccess, [string]$Port = '') {
     $log = Join-Path $testRoot "$Label.log"
     $installerArguments = @('/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART','/SP-','/CURRENTUSER',"/MODE=$Mode",('/OBSROOT="' + $Root + '"'),('/LOG="' + $log + '"'))
+    if ($Port) { $installerArguments += "/FIREWALLPORT=$Port" }
     $process = Start-Process -FilePath $SetupPath -ArgumentList $installerArguments -WindowStyle Hidden -PassThru
     if (-not $process.WaitForExit(45000)) { throw "Installer timed out. Process $($process.Id), log: $log" }
     if ($ExpectSuccess) {
         Assert-Check ($process.ExitCode -eq 0) "Installer failed ($($process.ExitCode)): $log"
+        if ($TestFirewallRules) {
+            Assert-Check (Select-String -LiteralPath $log -SimpleMatch 'Windows Firewall unchanged (option not selected).' -Quiet) "Firewall should be opt-in: $log"
+        }
     } else {
         Assert-Check ($process.ExitCode -ne 0) "Invalid install unexpectedly succeeded: $Label"
     }
@@ -77,6 +94,13 @@ foreach ($mode in @('portable','standard')) {
     $dll = Join-Path $root 'obs-plugins\64bit\obs-vban-audio.dll'
     $dataDir = Join-Path $root 'data\obs-plugins\obs-vban-audio'
     Run-Setup $mode (Join-Path $root 'bin\64bit') "$mode-reject-bin-folder" $false
+    if ($TestFirewallRules) {
+        Run-Setup $mode $root "$mode-invalid-port" $false '65536'
+        Assert-Check (Select-String -LiteralPath (Join-Path $testRoot "$mode-invalid-port.log") -SimpleMatch 'Enter a UDP listen port from 1 to 65535.' -Quiet) 'Expected invalid port rejection.'
+        Run-Setup $mode $root "$mode-require-admin" $false '6980'
+        Assert-Check (Select-String -LiteralPath (Join-Path $testRoot "$mode-require-admin.log") -SimpleMatch 'Windows Firewall setup requires administrator approval.' -Quiet) 'Expected /CURRENTUSER rejection.'
+        Assert-Check (-not (Test-Path -LiteralPath $dll)) 'Rejected firewall options installed the DLL.'
+    }
     Run-Setup $mode $root "$mode-install" $true
     try {
         Assert-Check ((Get-FileHash -LiteralPath $dll).Hash -eq (Get-FileHash -LiteralPath $expectedDll).Hash) "$mode DLL differs from tested release."
