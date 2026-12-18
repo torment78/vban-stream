@@ -75,11 +75,17 @@ Source: "..\docs\INSTALL-OBS-ROOT.txt"; DestDir: "{app}\data\obs-plugins\obs-vba
 Source: "assets\ElkaSoft.png"; Flags: dontcopy
 
 [Code]
+type
+  TFirewallOption = record
+    CheckBox: TNewCheckBox;
+    FromEdit, ToEdit: TNewEdit;
+    FromLabel, ToLabel: TNewStaticText;
+    Caption: String;
+  end;
+
 var
   ModePage, FirewallPage: TWizardPage;
-  FirewallCheck: TNewCheckBox;
-  PortEdit: TNewEdit;
-  PortLabel: TNewStaticText;
+  Incoming, Outgoing: TFirewallOption;
   FirewallStatus: String;
   FirewallFailed: Boolean;
   StandardRadio, PortableRadio: TNewRadioButton;
@@ -178,56 +184,96 @@ begin
   Control.Caption := Text;
 end;
 
+procedure EnablePortFields(Option: TFirewallOption);
+var
+  Active: Boolean;
+begin
+  Active := Option.CheckBox.Enabled and Option.CheckBox.Checked;
+  Option.FromEdit.Enabled := Active;
+  Option.FromLabel.Enabled := Active;
+  Option.ToEdit.Enabled := Active;
+  Option.ToLabel.Enabled := Active;
+end;
+
 procedure FirewallToggle(Sender: TObject);
 begin
-  PortEdit.Enabled := FirewallCheck.Checked;
-  PortLabel.Enabled := FirewallCheck.Checked;
+  EnablePortFields(Incoming);
+  EnablePortFields(Outgoing);
+end;
+
+procedure AddPortField(var LabelControl: TNewStaticText; var Edit: TNewEdit;
+  Caption, Value: String; X, Y: Integer);
+begin
+  AddText(FirewallPage, LabelControl, Caption, X, Y + 4, 21);
+  LabelControl.Width := ScaleX(73);
+  Edit := TNewEdit.Create(FirewallPage);
+  Edit.Parent := FirewallPage.Surface;
+  Edit.SetBounds(ScaleX(X + 76), ScaleY(Y), ScaleX(87), ScaleY(25));
+  Edit.Text := Value;
+  LabelControl.FocusControl := Edit;
+end;
+
+procedure AddFirewallOption(var Option: TFirewallOption; Y: Integer;
+  Caption, CheckText, Parameter: String);
+var
+  FirstPort, LastPort: String;
+begin
+  Option.Caption := Caption;
+  Option.CheckBox := TNewCheckBox.Create(FirewallPage);
+  Option.CheckBox.Parent := FirewallPage.Surface;
+  Option.CheckBox.SetBounds(0, ScaleY(Y), FirewallPage.SurfaceWidth, ScaleY(24));
+  Option.CheckBox.Caption := CheckText;
+  Option.CheckBox.Enabled := IsAdminInstallMode;
+  Option.CheckBox.Checked := Parameter <> '';
+  if Parameter = '' then Parameter := '6980-6990';
+  SplitPortRange(Parameter, FirstPort, LastPort);
+  AddPortField(Option.FromLabel, Option.FromEdit, 'From port', FirstPort, 20, Y + 29);
+  AddPortField(Option.ToLabel, Option.ToEdit, 'To port', LastPort, 213, Y + 29);
 end;
 
 procedure CreateFirewallPage;
 var
-  Port: String;
-  Help, Scope, Notice: TNewStaticText;
+  Scope, Help, Notice: TNewStaticText;
 begin
   FirewallPage := CreateCustomPage(ModePage.ID, 'Windows Firewall',
-    'Optional access for VBAN inputs on your local network.');
-  FirewallCheck := TNewCheckBox.Create(FirewallPage);
-  FirewallCheck.Parent := FirewallPage.Surface;
-  FirewallCheck.SetBounds(0, 0, FirewallPage.SurfaceWidth, ScaleY(24));
-  FirewallCheck.Caption := '&Allow incoming VBAN audio and video through Windows Firewall';
-  FirewallCheck.Enabled := IsAdminInstallMode;
-
-  AddText(FirewallPage, Scope, 'Only the selected obs64.exe can use this rule. ' +
-    'It allows incoming UDP from the local subnet on Private networks only.', 20, 31, 46);
-  AddText(FirewallPage, PortLabel, 'UDP listen &port', 20, 91, 22);
-  PortEdit := TNewEdit.Create(FirewallPage);
-  PortEdit.Parent := FirewallPage.Surface;
-  PortEdit.SetBounds(ScaleX(145), ScaleY(87), ScaleX(94), ScaleY(25));
-  PortLabel.FocusControl := PortEdit;
-  Port := ExpandConstant('{param:FIREWALLPORT|}');
-  FirewallCheck.Checked := Port <> '';
-  if Port = '' then Port := '6980';
-  PortEdit.Text := Port;
-  FirewallCheck.OnClick := @FirewallToggle;
+    'Choose which UDP rules to create or update for this copy of OBS.');
+  AddText(FirewallPage, Scope, 'These rules apply only to the selected obs64.exe and devices on your local subnet ' +
+    'on Private networks.', 0, 0, 39);
+  AddFirewallOption(Incoming, 45, 'Incoming', 'Allow &incoming VBAN traffic (local UDP ports)',
+    ExpandConstant('{param:FIREWALLPORT|}'));
+  AddFirewallOption(Outgoing, 115, 'Outgoing', 'Allow &outgoing VBAN traffic (destination UDP ports)',
+    ExpandConstant('{param:FIREWALLOUTPORT|}'));
+  Incoming.CheckBox.OnClick := @FirewallToggle;
+  Outgoing.CheckBox.OnClick := @FirewallToggle;
   FirewallToggle(nil);
-
-  AddText(FirewallPage, Help, 'Use the same port as Tools > VBAN Stream Settings > VBAN Audio in OBS. ' +
-    'The default is 6980. Setup leaves your plugin settings unchanged.', 20, 124, 64);
+  AddText(FirewallPage, Help, 'For one port, enter the same number twice. These ranges only affect Windows Firewall. ' +
+    'Your VBAN Stream settings stay the same.', 0, 185, 50);
   if IsAdminInstallMode then
-    AddText(FirewallPage, Notice, 'Leave the box clear to keep your current firewall rules. ' +
-      'To change the port later, run setup again and select this option.', 0, 204, 66)
+    AddText(FirewallPage, Notice, 'Leave a box clear to keep existing rules for that direction.', 0, 239, 36)
   else
-    AddText(FirewallPage, Notice, 'To set up a firewall rule, run setup with administrator approval.',
-      0, 204, 66);
+    AddText(FirewallPage, Notice, 'Run setup with administrator approval to configure firewall rules.', 0, 239, 36);
+end;
+
+function SelectedPorts(Option: TFirewallOption): String;
+begin
+  Result := PortRange(Option.FromEdit.Text, Option.ToEdit.Text);
+end;
+
+function RangeError(Option: TFirewallOption): String;
+begin
+  Result := '';
+  if not Option.CheckBox.Checked then Exit;
+  if (PortNumber(Option.FromEdit.Text) = 0) or (PortNumber(Option.ToEdit.Text) = 0) then
+    Result := Option.Caption + ' UDP ports must be whole numbers from 1 to 65535.'
+  else if SelectedPorts(Option) = '' then
+    Result := Option.Caption + ' From port must be less than or equal to To port.';
 end;
 
 function FirewallError: String;
 begin
-  Result := '';
-  if not FirewallCheck.Checked then Exit;
-  if ListenPort(PortEdit.Text) = 0 then
-    Result := 'Enter a UDP listen port from 1 to 65535.'
-  else if not IsAdminInstallMode then
+  Result := RangeError(Incoming);
+  if Result = '' then Result := RangeError(Outgoing);
+  if (Result = '') and (Incoming.CheckBox.Checked or Outgoing.CheckBox.Checked) and not IsAdminInstallMode then
     Result := 'Windows Firewall setup requires administrator approval.';
 end;
 
@@ -277,9 +323,9 @@ begin
   FitWizardArtwork(WizardForm.WizardBitmapImage2);
   WizardForm.WelcomeLabel1.Caption := 'VBAN Stream';
   WizardForm.WelcomeLabel2.Caption :=
-    'Network audio for OBS Studio.' + #13#10#13#10 +
-    'Eight VBAN inputs with up to eight channels per stream.' + #13#10 +
-    'Two stereo monitor returns for your other computers.' + #13#10#13#10 +
+    'Network audio and video for OBS Studio.' + #13#10#13#10 +
+    'Eight audio inputs and two stereo monitor returns.' + #13#10 +
+    'Two video inputs for JPEG, PNG and H.264.' + #13#10#13#10 +
     'Version {#AppVersion}  /  Windows x64  /  OBS Studio' + #13#10#13#10 +
     'Choose standard or portable OBS on the next setup pages.' + #13#10 +
     'Close OBS before continuing.';
@@ -446,10 +492,14 @@ begin
     NewLine + NewLine + 'Plugin data and uninstaller:' + NewLine +
     Space + WizardDirValue + '\data\obs-plugins\obs-vban-audio' + NewLine + NewLine +
     'Your OBS scenes, profiles and VBAN settings are preserved.' + NewLine + NewLine;
-  if FirewallCheck.Checked then
-    Result := Result + 'Windows Firewall - incoming UDP ' + IntToStr(ListenPort(PortEdit.Text)) +
-      ' (Private networks, local subnet only):' + NewLine + Space + WizardDirValue + '\bin\64bit\obs64.exe'
-  else
+  if Incoming.CheckBox.Checked or Outgoing.CheckBox.Checked then begin
+    Result := Result + 'Windows Firewall (Private networks, local subnet only)' +
+      NewLine + Space + WizardDirValue + '\bin\64bit\obs64.exe';
+    if Incoming.CheckBox.Checked then
+      Result := Result + NewLine + Space + 'Incoming UDP (local ports) ' + SelectedPorts(Incoming);
+    if Outgoing.CheckBox.Checked then
+      Result := Result + NewLine + Space + 'Outgoing UDP (destination ports) ' + SelectedPorts(Outgoing);
+  end else
     Result := Result + 'Windows Firewall rules will stay unchanged.';
 end;
 
@@ -480,37 +530,59 @@ begin
   Result := True;
 end;
 
+procedure InstallRule(Exe: String; Direction: Integer; Option: TFirewallOption);
+var
+  Ports, Detail: String;
+begin
+  if not Option.CheckBox.Checked then Exit;
+  Ports := SelectedPorts(Option);
+  try
+    if (Ports = '') or not IsAdminInstallMode then RaiseException(FirewallError);
+    ApplyFirewallChange(Exe, Direction, Ports, False);
+    Detail := Option.Caption + ' UDP ' + Ports + ' allowed.';
+  except
+    FirewallFailed := True;
+    Detail := Option.Caption + ' firewall rule failed.';
+    Log(Detail + ' ' + GetExceptionMessage);
+    SuppressibleMsgBox('VBAN Stream was installed. ' + Detail + #13#10#13#10 +
+      FirewallName(Exe, Direction) + #13#10 + Exe + #13#10 +
+      'UDP ' + Ports + ', Private networks, local subnet only.' + #13#10#13#10 +
+      'Check Windows Firewall or run setup again with administrator approval.' + #13#10 +
+      GetExceptionMessage, mbError, MB_OK, IDOK);
+  end;
+  if FirewallStatus <> '' then FirewallStatus := FirewallStatus + #13#10;
+  FirewallStatus := FirewallStatus + Detail;
+end;
+
 procedure CurStepChanged(CurStep: TSetupStep);
 var
   Exe: String;
-  Port: Integer;
 begin
   if CurStep <> ssPostInstall then Exit;
-  if not FirewallCheck.Checked then begin
+  if not (Incoming.CheckBox.Checked or Outgoing.CheckBox.Checked) then begin
     Log('Windows Firewall unchanged (option not selected).');
     Exit;
   end;
   Exe := ExpandConstant('{app}\bin\64bit\obs64.exe');
-  Port := ListenPort(PortEdit.Text);
-  try
-    if (Port = 0) or not IsAdminInstallMode then RaiseException(FirewallError);
-    ApplyFirewallChange(Exe, Port);
-    FirewallStatus := 'Windows Firewall rule configured for UDP ' + IntToStr(Port) + ' (Private networks).';
-  except
-    FirewallFailed := True;
-    FirewallStatus := 'Windows Firewall setup failed. Check the inbound rule.';
-    Log(FirewallStatus + ' ' + GetExceptionMessage);
-    SuppressibleMsgBox('VBAN Stream was installed, but Windows could not configure the inbound rule.' + #13#10#13#10 +
-      FirewallName(Exe) + #13#10 + Exe + #13#10 +
-      'UDP ' + IntToStr(Port) + ', Private networks, local subnet only.' + #13#10#13#10 +
-      'Check Windows Firewall or run setup again with administrator approval.' + #13#10 +
-      GetExceptionMessage, mbError, MB_OK, IDOK);
-  end;
+  InstallRule(Exe, DirectionIn, Incoming);
+  InstallRule(Exe, DirectionOut, Outgoing);
 end;
 
 function GetCustomSetupExitCode: Integer;
 begin
   if FirewallFailed then Result := 10 else Result := 0;
+end;
+
+procedure RemoveFirewallRule(Exe: String; Direction: Integer);
+begin
+  try
+    ApplyFirewallChange(Exe, Direction, '', True);
+  except
+    Log('Firewall cleanup failed: ' + GetExceptionMessage);
+    SuppressibleMsgBox('Check Windows Firewall for this rule and remove it if no longer needed:' + #13#10#13#10 +
+      FirewallName(Exe, Direction) + #13#10 + Exe + #13#10#13#10 +
+      GetExceptionMessage, mbInformation, MB_OK, IDOK);
+  end;
 end;
 
 procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
@@ -519,12 +591,6 @@ var
 begin
   if (CurUninstallStep <> usPostUninstall) or not IsAdminInstallMode then Exit;
   Exe := ExpandConstant('{app}\bin\64bit\obs64.exe');
-  try
-    ApplyFirewallChange(Exe, 0);
-  except
-    Log('Firewall cleanup failed: ' + GetExceptionMessage);
-    SuppressibleMsgBox('Check Windows Firewall for this rule and remove it if no longer needed:' + #13#10#13#10 +
-      FirewallName(Exe) + #13#10 + Exe + #13#10#13#10 +
-      GetExceptionMessage, mbInformation, MB_OK, IDOK);
-  end;
+  RemoveFirewallRule(Exe, DirectionIn);
+  RemoveFirewallRule(Exe, DirectionOut);
 end;

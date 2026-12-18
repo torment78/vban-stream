@@ -30,6 +30,16 @@ Free and open source under GPL-2.0-or-later. Donations support development and a
 
 [Choose from eight banners](docs/ARTWORK.md) — circuit or waves designs, horizontal or vertical, with or without the VoiceMeeter / VB-Audio credit.
 
+## 0.3.7 Windows preview
+
+Both video inputs can receive H.264 camera feeds from VM Remote 0.8.56 or later.
+The installer offers independent incoming and outgoing UDP ranges for Windows
+Firewall. Both are optional and apply to the selected OBS copy on Private networks
+within the local subnet. They leave your plugin ports unchanged.
+
+[Download the signed Windows x64 preview](https://github.com/torment78/vban-stream/releases/tag/v0.3.7-rc.1).
+The stable Windows and Mac installers above remain at 0.3.6.
+
 ## What's new in 0.3.6
 
 The settings window now has four tabs: **VBAN Audio**, **VBAN Returns**, **Video inputs**
@@ -132,16 +142,28 @@ printable ASCII characters. The stream dropdown stays open while you select it.
 
 ## Receive VBAN video in OBS
 
-1. On the sender, choose a **VBAN-Frame** output, **App View** or a display, and **JPEG** or **PNG**.
+1. Choose **JPEG** or **PNG** for a VBAN-Frame App View or display. For a phone camera, see the VM Remote settings below.
 2. Send to the OBS computer's IPv4 address and its UDP listen port (default **6980**).
 3. Open **Tools → VBAN Stream Settings → Video inputs**. Enable Video 1 and/or Video 2.
 4. Enter each sender's IP and exact stream name. Give each input a friendly name, then **Apply**.
 5. Choose **Sources + → VBAN Video** and select the configured input. Add a second source for the other view.
 
 The two video inputs are separate from the eight audio slots. Both use the same
-UDP listen port. Status shows **Receiving**, resolution and JPEG/PNG after a
+UDP listen port. Status shows **Receiving**, resolution and JPEG, PNG or H.264 after a
 complete picture has decoded. Formats are detected automatically; images retain
 their original colours and PNG transparency. The settings window uses a dark theme.
+
+**H.264 from VM Remote (0.3.7 preview).** In VM Remote 0.8.56 or later, open
+**Settings → SHARE → CAMERA → CAM VBAN → Picture format** and change JPEG to
+**H.264**. In OBS, leave **Accept H.264** checked for the matching video input.
+Each input saves this choice separately. It defaults to on, including for existing
+settings. Click **Apply** to change it while OBS is running. If you see
+**H.264 arriving: turned off here**, enable the checkbox or switch the phone to JPEG.
+Both inputs always accept JPEG and PNG.
+
+The plugin uses OBS's FFmpeg libraries. The picture follows phone rotation and
+holds the last good frame while waiting for a key frame after packet loss.
+Other VBAN-Frame receivers may require JPEG. OBS output still sends JPEG or PNG.
 
 Video is displayed at its native resolution, up to a 4096 × 2160 image or the same
 pixel count in portrait orientation. Before reception, a source shows a black
@@ -151,7 +173,8 @@ its last dimensions, then recovers automatically when reception resumes.
 Each video source is video-only. Add **VBAN Stream** for accompanying audio.
 Each input has a **Mouse control** card for optional VoiceMeeter App View control.
 
-Hover over a video's status for incomplete frames, decode errors and queue drops.
+Hover over a video's status for incomplete frames, decode errors, queue drops and
+H.264 pictures skipped while waiting for a key frame.
 If these rise steadily, reduce the sender's frame rate/resolution, try JPEG, and
 check the LAN. Incomplete images are dropped without displaying partial pictures.
 [Protocol and testing details](https://github.com/torment78/vban-stream/blob/dev/docs/VIDEO-RECEIVE.md).

@@ -1,0 +1,6 @@
+<!DOCTYPE RCC><RCC version="1.0">
+<qresource prefix="/h264">
+    <!-- 11 synthetic H.264 access units: 1280x720 key + 3, 720x1280 key + 3, 1280x720 key + 2. -->
+    <file alias="vm-remote.h264">data/rotation-pattern.h264</file>
+</qresource>
+</RCC>

@@ -42,10 +42,11 @@ if ($TestFirewallRules) {
     ) -WindowStyle Hidden -PassThru -Wait
     Assert-Check ($process.ExitCode -eq 0 -and (Select-String -LiteralPath $log -SimpleMatch 'PASS: Firewall checks complete' -Quiet)) "Firewall checks failed: $log"
 }
-function Run-Setup([string]$Mode, [string]$Root, [string]$Label, [bool]$ExpectSuccess, [string]$Port = '') {
+function Run-Setup([string]$Mode, [string]$Root, [string]$Label, [bool]$ExpectSuccess, [string]$Port = '', [string]$OutPort = '') {
     $log = Join-Path $testRoot "$Label.log"
     $installerArguments = @('/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART','/SP-','/CURRENTUSER',"/MODE=$Mode",('/OBSROOT="' + $Root + '"'),('/LOG="' + $log + '"'))
     if ($Port) { $installerArguments += "/FIREWALLPORT=$Port" }
+    if ($OutPort) { $installerArguments += "/FIREWALLOUTPORT=$OutPort" }
     $process = Start-Process -FilePath $SetupPath -ArgumentList $installerArguments -WindowStyle Hidden -PassThru
     if (-not $process.WaitForExit(45000)) { throw "Installer timed out. Process $($process.Id), log: $log" }
     if ($ExpectSuccess) {
@@ -95,10 +96,20 @@ foreach ($mode in @('portable','standard')) {
     $dataDir = Join-Path $root 'data\obs-plugins\obs-vban-audio'
     Run-Setup $mode (Join-Path $root 'bin\64bit') "$mode-reject-bin-folder" $false
     if ($TestFirewallRules) {
-        Run-Setup $mode $root "$mode-invalid-port" $false '65536'
-        Assert-Check (Select-String -LiteralPath (Join-Path $testRoot "$mode-invalid-port.log") -SimpleMatch 'Enter a UDP listen port from 1 to 65535.' -Quiet) 'Expected invalid port rejection.'
-        Run-Setup $mode $root "$mode-require-admin" $false '6980'
-        Assert-Check (Select-String -LiteralPath (Join-Path $testRoot "$mode-require-admin.log") -SimpleMatch 'Windows Firewall setup requires administrator approval.' -Quiet) 'Expected /CURRENTUSER rejection.'
+        $adminError = 'Windows Firewall setup requires administrator approval.'
+        foreach ($case in @(
+            @{ Label='invalid-port'; In='65536'; Out=''; Error='Incoming UDP ports must be whole numbers from 1 to 65535.' }
+            @{ Label='reversed-in'; In='6990-6980'; Out=''; Error='Incoming From port must be less than or equal to To port.' }
+            @{ Label='invalid-out'; In=''; Out='6980-'; Error='Outgoing UDP ports must be whole numbers from 1 to 65535.' }
+            @{ Label='reversed-out'; In='6980-6990'; Out='7000-6980'; Error='Outgoing From port must be less than or equal to To port.' }
+            @{ Label='require-admin'; In='6980'; Out=''; Error=$adminError }
+            @{ Label='require-admin-out'; In=''; Out='6982-6983'; Error=$adminError }
+            @{ Label='require-admin-both'; In='6980-6990'; Out='7100-7100'; Error=$adminError }
+        )) {
+            $label = "$mode-$($case.Label)"
+            Run-Setup $mode $root $label $false $case.In $case.Out
+            Assert-Check (Select-String -LiteralPath (Join-Path $testRoot "$label.log") -SimpleMatch $case.Error -Quiet) "Unexpected validation result for $label"
+        }
         Assert-Check (-not (Test-Path -LiteralPath $dll)) 'Rejected firewall options installed the DLL.'
     }
     Run-Setup $mode $root "$mode-install" $true

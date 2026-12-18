@@ -12,9 +12,11 @@
 namespace vban {
 constexpr uint64_t video_stale_ns = 3000000000ULL;
 struct VideoStatus {
-    bool enabled = false, receiving = false;
+    bool enabled = false, receiving = false, h264_blocked = false;
     int width = 0, height = 0;
     uint64_t decoded = 0, decode_errors = 0, queue_drops = 0;
+    // H.264 units skipped while waiting for a key frame (start, lost picture, decode error).
+    uint64_t h264_skipped = 0;
     FrameCounters packets;
     std::string format, error;
 };
@@ -39,6 +41,7 @@ private:
         uint64_t generation = 0;
         VideoSnapshot latest;
         VideoStatus status;
+        uint64_t blocked_at = 0;
     };
     void run();
     std::function<uint64_t()> clock_;

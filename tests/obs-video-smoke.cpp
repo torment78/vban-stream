@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
-// Full path: UDP -> distributed DLL -> JPEG/PNG decoder -> OBS D3D11 -> raw output pixels.
+// Full path: UDP -> distributed DLL -> JPEG/PNG/H.264 decoder -> OBS D3D11 -> raw output pixels.
 #include "socket-platform.hpp"
 #include "frame-protocol.hpp"
 #include <obs.h>
@@ -91,6 +91,8 @@ int main(int argc,char **argv){
     check(obs_startup("en-US",config.toUtf8().constData(),nullptr),"OBS startup");
     auto *private_data=obs_get_private_data();obs_data_set_bool(private_data,"AbsoluteCoordinates",true);obs_data_release(private_data);
     const QString runtime=QString::fromLocal8Bit(argv[4]);
+    const auto libs = QDir::toNativeSeparators(runtime+"/bin/64bit").toStdWString();
+    check(AddDllDirectory(libs.c_str()) != nullptr, "Register isolated OBS runtime folder");
     const auto assets=(runtime+"/data/libobs/").toUtf8();
     // Standalone test hosts need an explicit shader path; this API remains in OBS 32.2.1.
 #pragma warning(push)
@@ -142,6 +144,19 @@ int main(int argc,char **argv){
     check(blue>blue_before+5,"Switching source selection displays the other stream");
     const auto black_before=black.load();pump(3600,false);check(black>black_before+5,"Sender timeout clears OBS picture");
     const auto recovery=blue.load();pump(600,true);check(blue>recovery+3,"Picture recovers when sender restarts");
+    {   // VM Remote H.264 format, decoded by the FFmpeg that this OBS itself ships (avcodec-62 in OBS 32.2.1).
+        QFile file(":/h264/vm-remote.h264");check(file.open(QIODevice::ReadOnly),"H.264 fixture");
+        const auto b=file.readAll();std::vector<qsizetype> starts;
+        for(qsizetype i=0;i+3<b.size();++i)if(!b[i]&&!b[i+1]&&b[i+2]==1&&((uint8_t(b[i+3])&0x1f)==7||(uint8_t(b[i+3])&0x1f)==1))starts.push_back(i>0&&!b[i-1]?i-1:i);
+        starts.push_back(b.size());check(starts.size()==12,"H.264 fixture units");
+        for(size_t i=0;i<4;++i){++frame;send(b.mid(starts[i],starts[i+1]-starts[i]),"VIDEO2");app.processEvents();std::this_thread::sleep_for(std::chrono::milliseconds(40));}
+        pump(400,false);
+        auto *h264_props=obs_source_properties(first);
+        const std::string status=obs_property_description(obs_properties_get(h264_props,"status"));obs_properties_destroy(h264_props);
+        std::cout<<"H.264 source: "<<status<<"; size="<<obs_source_get_width(first)<<"x"<<obs_source_get_height(first)<<"\n";
+        check(status.find("H.264")!=std::string::npos&&status.find("decode errors: 0")!=std::string::npos,"H.264 status without decode errors");
+        check(obs_source_get_width(first)==1280&&obs_source_get_height(first)==720,"H.264 picture rendered by OBS at 1280x720");
+    }
     obs_remove_raw_video_callback(capture,nullptr);
     // Drive only this isolated application's Qt event loop; never inject desktop input.
     obs_data_set_int(settings,"slot",0);obs_source_update(first,settings);
@@ -183,6 +198,6 @@ int main(int argc,char **argv){
     obs_sceneitem_remove(item);obs_sceneitem_remove(item2);obs_scene_release(scene);
     obs_source_release(first);obs_source_release(second);obs_data_release(settings);obs_data_release(second_settings);obs_wait_for_destroy_queue();
     obs_shutdown();app.processEvents();obs_frontend_set_callbacks_internal(nullptr);vban::net::close(sender);vban::net::cleanup();
-    std::cout<<"PASS: two VBAN Video sources render PNG/JPEG pixels through the real OBS graphics pipeline; selection, timeout, recovery, Program-only Ctrl mouse return and live Program-to-VBAN output verified.\n";return 0;
+    std::cout<<"PASS: two VBAN Video sources render PNG/JPEG pixels through the real OBS graphics pipeline; H.264 through OBS's own FFmpeg; selection, timeout, recovery, Program-only Ctrl mouse return and live Program-to-VBAN output verified.\n";return 0;
  }catch(const std::exception &e){std::cerr<<"OBS video check failed: "<<e.what()<<"\n";return 1;}
 }

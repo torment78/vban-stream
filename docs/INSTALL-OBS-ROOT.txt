@@ -1,9 +1,9 @@
-VBAN Stream 0.3.6 - Installation and usage
+VBAN Stream 0.3.7 - Installation and usage
 
 INSTALLER (STANDARD OR PORTABLE OBS)
 
 1. Close all OBS Studio windows.
-2. Run vban-stream-0.3.6-windows-x64-setup.exe.
+2. Run vban-stream-0.3.7-windows-x64-setup.exe.
    Approve the Windows administrator prompt. Protected folders such as
    Program Files need administrator access.
 3. Select one option:
@@ -13,21 +13,24 @@ INSTALLER (STANDARD OR PORTABLE OBS)
 4. Select the folder containing bin, data, and obs-plugins.
    Examples: C:\Program Files\obs-studio or D:\OBS-Portable.
    Do not select bin, 64bit, or obs-plugins themselves.
-5. On the Windows Firewall page, tick "Allow incoming VBAN audio and video
-   through Windows Firewall" if you want this OBS copy to receive streams
-   from your local subnet on Private networks. Use the UDP listen port shown
-   under Tools > VBAN Stream Settings > VBAN Audio. The default is 6980.
-   Leave the box clear to keep current firewall rules.
-6. Review the paths and firewall choice, then click Install.
+5. On the Windows Firewall page, choose either rule, both, or neither.
+   - Incoming covers the local UDP port where OBS receives audio and video.
+     Include the UDP listen port under Tools > VBAN Stream Settings > VBAN Audio.
+   - Outgoing covers the destination UDP ports on the other devices for
+     monitor returns, video output and mouse control.
+   Each option starts unchecked. From port and To port default to 6980 and
+   6990. Use the same value twice for one port. Use only the ports you need.
+6. Review the paths and selected ranges, then click Install.
 7. Start OBS and open Tools > VBAN Stream Settings.
 
-The firewall option applies to bin\64bit\obs64.exe in the folder you selected.
-Audio and video inputs share this port. Setup does not change the plugin's
-listen port or create outbound rules. If you change the port later, run setup
-again for the same folder, tick the box and enter the new port.
+The rules apply to the selected bin\64bit\obs64.exe on Private networks
+for traffic with the local subnet. They do not change the plugin's single
+listen port, output destinations or other settings. Rerun setup to update
+either range. Leaving a box clear keeps existing rules in that direction.
 
-To find the rule, press Win+R, enter wf.msc and open Inbound Rules. Look for
-"VBAN Stream - OBS" and check the program path to identify the correct copy.
+To check the rules, press Win+R and enter wf.msc. Look for "VBAN Stream - OBS"
+in Inbound Rules and "VBAN Stream - OBS outbound" in Outbound Rules. Check
+the program path to identify the correct copy.
 
 Both options place the plugin DLL in:
 <OBS folder>\obs-plugins\64bit\obs-vban-audio.dll
@@ -44,14 +47,13 @@ two copies. Standard mode checks the usual ProgramData plugin location.
 
 CHOOSING A MANUAL ZIP
 
-The plugin works with normal and portable OBS Studio on Windows x64.
-Both ZIP files contain the same plugin DLL, arranged for different install paths.
-Install only one copy.
+The Windows preview uses setup. Skip the ZIP instructions if you used setup.
+For releases with manual ZIP downloads, choose one layout. Install only one copy.
 
-- vban-stream-0.3.6-obs-root.zip:
+- vban-stream-<version>-obs-root.zip:
   Merge into the OBS installation folder. Works with normal AND portable OBS.
 
-- vban-stream-0.3.6-windows-x64.zip:
+- vban-stream-<version>-windows-x64.zip:
   Copy the obs-vban-audio folder into C:\ProgramData\obs-studio\plugins
   for a normal OBS installation.
 
@@ -100,11 +102,11 @@ Keep only one installed copy. Existing stream selections and settings are retain
 Installer users: close OBS, then use Windows Settings > Apps > Installed apps >
 VBAN Stream for a standard installation. For portable OBS, run unins000.exe
 inside <OBS folder>\data\obs-plugins\obs-vban-audio. The uninstaller removes
-the installed files and the setup-managed firewall rule for that OBS copy.
+the installed files and the setup-managed firewall rules for that OBS copy.
 It preserves OBS settings, unrelated files and other firewall rules.
 Before moving portable OBS, uninstall the plugin and reinstall at the new
 location. If you already moved it, run setup again for the new folder and
-remove the old path's rule in wf.msc if you no longer use that copy.
+remove the old path's rules in wf.msc if you no longer use that copy.
 
 Manual ZIP users: close OBS and remove this plugin's DLL and data folder, or its
 ProgramData plugin folder, depending on the layout used.
@@ -112,8 +114,8 @@ ProgramData plugin folder, depending on the layout used.
 REQUIREMENTS
 
 Windows x64, OBS Studio x64, and the Microsoft Visual C++ x64 runtime.
-Tested with OBS 31.1.1 and OBS 32.2.1. Official Windows releases have a signed
-and timestamped plugin DLL, setup installer and uninstaller.
+Tested with OBS 31.1.1 and OBS 32.2.1. The GitHub Windows preview is digitally signed.
+H.264 reception uses the FFmpeg libraries supplied with OBS.
 Use OBS's own libobs, frontend API and Qt DLLs; do not copy development SDK
 libraries into an OBS installation.
 
@@ -135,6 +137,8 @@ RECEIVE VIDEO IN OBS
 
 1. On the sending computer, enable a VBAN-Frame output in VoiceMeeter, Matrix,
    or another compatible sender. Choose App View or a display, and JPEG or PNG.
+   For a phone camera in VM Remote 0.8.56 or later, open Settings > SHARE >
+   CAMERA > CAM VBAN > Picture format and choose H.264 or JPEG (default).
 2. Send it to this OBS computer's IPv4 address and UDP listen port (default 6980).
    Audio and video share this port. Use separate video stream names for two views.
 3. In OBS, open Tools > VBAN Stream Settings > Video inputs.
@@ -146,7 +150,15 @@ RECEIVE VIDEO IN OBS
    Add another VBAN Video source to display the second view. Resize/crop normally.
 
 There are two independent video inputs in addition to the eight audio inputs.
-JPEG and PNG are detected automatically. Each image can be up to 4096 x 2160,
+Both accept H.264 by default. To change this for one input, tick or clear
+Accept H.264 and click Apply. If the status says "H.264 arriving: turned off
+here", enable that option or switch the phone to JPEG. JPEG and PNG work
+with either setting. OBS to VBAN Frame output still sends JPEG or PNG.
+When the phone rotates, the picture changes size at the next key frame.
+After a lost or damaged picture the last good image stays visible until a
+key frame arrives or the three-second timeout expires.
+
+The format is detected automatically. Each image can be up to 4096 x 2160,
 including portrait orientation within the same pixel limit. PNG transparency is
 preserved. Images stay in their original colours; the setup window is dark.
 Before reception, the source shows a black 1280 x 720 picture. It uses the image's

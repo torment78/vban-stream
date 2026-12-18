@@ -15,6 +15,8 @@ public:
     std::optional<std::vector<uint8_t>> push(const uint8_t *, size_t, uint64_t now);
     void expire(uint64_t now);
     const FrameCounters &counters() const { return counters_; }
+    // Picture counter of the picture push() returned last.
+    uint32_t last_frame() const { return completed_frame_; }
 private:
     void discard();
     bool active_ = false, have_completed_ = false;

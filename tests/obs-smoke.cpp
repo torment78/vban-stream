@@ -82,7 +82,8 @@ int main(int argc,char **argv) {
         QFile file(root+"/obs-vban-audio/settings.json");
         check(file.open(QIODevice::WriteOnly),"Create isolated settings");
         file.write(QJsonDocument(QJsonObject{{"version",1},{"common_ip",true},{"sender_ip","127.0.0.1"},
-            {"port",ntohs(destination.sin_port)},{"slots",slots}}).toJson());
+            {"port",ntohs(destination.sin_port)},{"slots",slots},
+            {"videos", QJsonArray{QJsonObject{}, QJsonObject{{"accept_h264", false}}}}}).toJson());
         file.close();
         check(obs_startup("en-US",root.toUtf8().constData(),nullptr),"OBS startup");
         obs_audio_info audio{};audio.samples_per_sec=48000;audio.speakers=SPEAKERS_STEREO;
@@ -181,6 +182,11 @@ int main(int argc,char **argv) {
         auto *video_label = dialog->findChild<QLineEdit *>("video_0_label");
         auto *video_second = dialog->findChild<QCheckBox *>("video_1_enabled");
         check(video_enabled && video_ip && video_stream && video_label && video_second, "Two video inputs in main settings");
+        auto *first_h264 = dialog->findChild<QCheckBox *>("video_0_accept_h264");
+        auto *second_h264 = dialog->findChild<QCheckBox *>("video_1_accept_h264");
+        check(first_h264 && first_h264->isChecked(), "Older settings accept H.264 by default");
+        check(second_h264 && !second_h264->isChecked(), "Saved H.264 preference is honored");
+        first_h264->setChecked(false); second_h264->setChecked(true);
         video_enabled->setChecked(true); video_ip->setText("127.0.0.1"); video_stream->setText("VIDEO1"); video_label->setText("Mixer screen");
         auto *mouse_enable = dialog->findChild<QCheckBox *>("mouse_0_enabled");
         auto *mouse_ip = dialog->findChild<QLineEdit *>("mouse_0_ip");
@@ -197,6 +203,9 @@ int main(int argc,char **argv) {
         check(saved.value("mouse_returns").toArray().size()==2, "Two mouse routes persisted");
         check(saved.value("mouse_returns").toArray()[0].toObject().value("enabled").toBool(), "Mouse enable persisted");
         check(saved.value("mouse_returns").toArray()[0].toObject().value("stream_name")=="Command1", "Command stream persisted");
+        const auto saved_videos = saved.value("videos").toArray();
+        check(!saved_videos.at(0).toObject().value("accept_h264").toBool(true) &&
+               saved_videos.at(1).toObject().value("accept_h264").toBool(), "Per-input H.264 preferences persist");
         check(saved.value("videos").toArray().size()==2, "Two video slots persisted with audio settings");
         check(saved.value("videos").toArray()[0].toObject().value("stream_name")=="VIDEO1", "Video stream setup saved");
         check(std::string(obs_source_get_display_name("vban_video_input"))=="VBAN Video", "Separate VBAN Video Add Source entry");

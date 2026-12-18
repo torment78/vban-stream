@@ -11,3 +11,7 @@
 .DS_Store
 
 __pycache__/
+
+# Local camera recordings used for optional full-length replay tests
+/tests/data/*.h264
+!/tests/data/rotation-pattern.h264

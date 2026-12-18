@@ -67,7 +67,8 @@ Config read_config(std::string &error) {
     for (int i = 0; i < std::min(videos.size(), qsizetype(video_slot_count)); ++i) {
         const auto item = videos[i].toObject();
         cfg.videos[i] = {item.value("enabled").toBool(), item.value("label").toString().toStdString(),
-            item.value("sender_ip").toString().toStdString(), item.value("stream_name").toString().toStdString()};
+            item.value("sender_ip").toString().toStdString(), item.value("stream_name").toString().toStdString(),
+            item.value("accept_h264").toBool(true)};
     }
     const auto out = root.value("frame_output").toObject();
     auto &o = cfg.frame_output; o.enabled = out.value("enabled").toBool(false);
@@ -116,6 +117,7 @@ bool write_config(const Config &cfg, std::string &error) {
         {"sender_ip", QString::fromStdString(s.sender_ip)}, {"stream_name", QString::fromStdString(s.stream_name)}});
     QJsonArray videos;
     for (const auto &s : cfg.videos) videos.append(QJsonObject{
+        {"accept_h264", s.accept_h264},
         {"enabled", s.enabled}, {"label", QString::fromStdString(s.label)},
         {"sender_ip", QString::fromStdString(s.sender_ip)}, {"stream_name", QString::fromStdString(s.stream_name)}});
     QJsonArray mice;
@@ -349,8 +351,8 @@ public:
         returns_page_layout->addWidget(returns_box); returns_page_layout->addStretch();
         auto *video_layout = add_page("Video inputs", "video_settings_scroll");
         auto *video_page = video_layout->parentWidget();
-        auto *video_help = new QLabel("Receive two VBAN-Frame streams from VoiceMeeter, Matrix or another compatible sender. "
-            "Choose App View or a display and JPEG/PNG on the sender. Send to this PC using the UDP listen port on the VBAN Audio tab. "
+        auto *video_help = new QLabel("Receive two VBAN-Frame streams from VoiceMeeter, Matrix or VM Remote. "
+            "Use JPEG or PNG, or choose H.264 in VM Remote 0.8.56 or later. Send to the UDP listen port on the VBAN Audio tab. "
             "After Apply, add a VBAN Video source and select one of these inputs.", video_page);
         video_help->setWordWrap(true); video_layout->addWidget(video_help);
         auto *mouse_network = new QFormLayout;
@@ -374,6 +376,10 @@ public:
             const auto prefix = QString("video_%1_").arg(i);
             video_enabled_[i] = new QCheckBox("Receive this video", box);
             video_enabled_[i]->setObjectName(prefix + "enabled"); video_enabled_[i]->setChecked(s.enabled);
+            video_h264_[i] = new QCheckBox("Accept H.264", box);
+            video_h264_[i]->setObjectName(prefix + "accept_h264");
+            video_h264_[i]->setChecked(s.accept_h264);
+            video_h264_[i]->setToolTip("Receive H.264 camera video from VM Remote. JPEG and PNG always work.");
             video_labels_[i] = new QLineEdit(QString::fromStdString(s.label), box);
             video_labels_[i]->setObjectName(prefix + "label"); video_labels_[i]->setMaxLength(64);
             video_ips_[i] = new QLineEdit(QString::fromStdString(s.sender_ip), box);
@@ -384,7 +390,8 @@ public:
             video_names_[i]->setPlaceholderText("VIDEO1");
             video_states_[i] = new QLabel(box); video_states_[i]->setObjectName(prefix + "status");
             video_states_[i]->setTextFormat(Qt::PlainText); video_states_[i]->setWordWrap(true);
-            fields->addRow(video_enabled_[i]); fields->addRow("Friendly name", video_labels_[i]);
+            fields->addRow(video_enabled_[i]); fields->addRow(video_h264_[i]);
+            fields->addRow("Friendly name", video_labels_[i]);
             fields->addRow("Sender IPv4", video_ips_[i]); fields->addRow("VBAN stream name", video_names_[i]);
             fields->addRow("Live status", video_states_[i]);
             const auto &m = initial.mice[i];
@@ -511,14 +518,16 @@ private:
         }
         for (size_t i = 0; i < video_slot_count; ++i) {
             const auto s = video_->status(i);
-            QString text = !s.enabled ? "Disabled" : s.receiving ? "Receiving" : "Waiting";
+            QString text = !s.enabled ? "Disabled" : s.h264_blocked ? "H.264 arriving: turned off here" :
+                s.receiving ? "Receiving" : "Waiting";
             if (!s.error.empty()) text += " - " + QString::fromStdString(s.error);
             if (s.receiving) text += QString(" - %1 x %2 - %3").arg(s.width).arg(s.height).arg(QString::fromStdString(s.format));
             video_states_[i]->setText(text);
             video_states_[i]->setToolTip(QString("Decoded frames: %1\nIncomplete frames: %2\nInvalid packets: %3\n"
-                "Duplicate/old packets: %4\nDecode errors: %5\nQueue drops: %6")
+                "Duplicate/old packets: %4\nDecode errors: %5\nQueue drops: %6\n"
+                "H.264 pictures skipped until a key frame: %7")
                 .arg(s.decoded).arg(s.packets.incomplete).arg(s.packets.invalid)
-                .arg(s.packets.duplicates).arg(s.decode_errors).arg(s.queue_drops));
+                .arg(s.packets.duplicates).arg(s.decode_errors).arg(s.queue_drops).arg(s.h264_skipped));
         }
         unsigned receiving = 0;
         for (size_t i = 0; i < slot_count; ++i) {
@@ -588,7 +597,8 @@ private:
             return_formats_[i]->currentData().toInt()};
         for (size_t i = 0; i < video_slot_count; ++i) cfg.videos[i] = {
             video_enabled_[i]->isChecked(), video_labels_[i]->text().toStdString(),
-            video_ips_[i]->text().trimmed().toStdString(), video_names_[i]->text().toStdString()};
+            video_ips_[i]->text().trimmed().toStdString(), video_names_[i]->text().toStdString(),
+            video_h264_[i]->isChecked()};
         std::string error;
         try {
             if (!apply_(cfg, error)) {
@@ -615,7 +625,7 @@ private:
     std::array<QLineEdit *, video_slot_count> mouse_ips_{}, mouse_names_{};
     std::array<QSpinBox *, video_slot_count> mouse_ports_{};
     std::array<QLabel *, video_slot_count> mouse_states_{};
-    std::array<QCheckBox *, video_slot_count> video_enabled_{};
+    std::array<QCheckBox *, video_slot_count> video_enabled_{}, video_h264_{};
     std::array<QLineEdit *, video_slot_count> video_labels_{}, video_names_{}, video_ips_{};
     std::array<QLabel *, video_slot_count> video_states_{};
     std::function<bool(const Config &, std::string &)> apply_;

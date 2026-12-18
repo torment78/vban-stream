@@ -298,7 +298,8 @@ void video_tick(void *opaque, float) {
 std::string video_status_text(int slot) {
     if (slot < 0 || !video_receiver) return "Choose a video configured in Tools > VBAN Stream Settings > Video inputs.";
     const auto s = video_receiver->status(static_cast<size_t>(slot));
-    std::string text = !s.enabled ? "Disabled" : s.receiving ? "Receiving" : "Waiting";
+    std::string text = !s.enabled ? "Disabled" : s.h264_blocked ? "H.264 arriving: turned off here" :
+        s.receiving ? "Receiving" : "Waiting";
     if (s.receiving) text += " - " + std::to_string(s.width) + " x " + std::to_string(s.height) + " - " + s.format;
     // Plain status only; network-supplied decode errors are shown as plain text in the main settings.
     text += ". Decoded frames: " + std::to_string(s.decoded) + "; incomplete: " +

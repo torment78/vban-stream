@@ -80,27 +80,34 @@ plugin-owned files explicitly.
 
 ## Windows Firewall
 
-Both modes offer **Allow incoming VBAN audio and video through Windows Firewall**
-after folder selection. The box starts unchecked. Leaving it clear preserves
-existing rules, including a previous setup rule. Check it to create or update
-one inbound UDP rule for the selected `bin\64bit\obs64.exe`. The rule allows
-only the local subnet on Private networks. Setup leaves other rules alone.
+Standard and portable setup offer two independent checkboxes after folder selection.
+Both start unchecked. Select either or both to add or update one UDP allow rule
+per direction for the selected `bin\64bit\obs64.exe`. Each rule applies to the
+Private profile and the local subnet. Leaving a box clear preserves existing rules.
 
-Use the **UDP listen port** from **Tools > VBAN Stream Settings > VBAN Audio**
-(default 6980). Setup accepts 1 through 65535 and leaves the plugin configuration
-unchanged. Audio and video share this port. Run setup again with the box checked
-to update it. The rule name starts with `VBAN Stream - OBS` and ends with an
-identifier derived from the executable path, so each portable copy is separate.
+| Checkbox | From port and To port | Suggested values |
+| --- | --- | --- |
+| Incoming | Local ports on the OBS PC. Include the listen port under **Tools > VBAN Stream Settings > VBAN Audio**. | 6980 to 6990 |
+| Outgoing | Destination ports on the devices receiving audio returns, video or mouse control. | 6980 to 6990 |
 
-Uninstall removes the matching rule. If you move portable OBS, the new folder
-has a different rule. Check the old program path in `wf.msc` before removing
-a leftover rule. Setup skips ambiguous names and rules with mismatched ownership
-or network scope and reports the problem.
+Each range includes both ends. Enter numbers from 1 to 65535 in ascending order
+or repeat one number for a single port. Choose the smallest ranges you need.
+The plugin still listens on one configured UDP port and sends to its configured
+destinations. Changing these firewall rules leaves plugin settings untouched.
 
-For an unattended administrator install, `/FIREWALLPORT=6980` opts in.
-Omit the switch to preserve existing rules. `/CURRENTUSER` cannot request a
-rule. Exit code 10 means the plugin installed but firewall configuration failed.
-Check the setup log and the inbound rule in Windows Firewall.
+Rerun setup and select a direction to update it. The inbound rule keeps the
+previous name `VBAN Stream - OBS (…)` so a single-port install upgrades in place.
+The outbound rule uses `VBAN Stream - OBS outbound (…)`. The identifier comes
+from the OBS executable path. An elevated uninstall removes the matching rules
+for that path. If you move portable OBS, check the old program path in `wf.msc`
+before removing any leftover rules. Setup skips ambiguous names and rules with
+mismatched ownership or network scope and reports the problem.
+
+For unattended administrator installs, use `/FIREWALLPORT=6980-6990` for incoming
+and `/FIREWALLOUTPORT=6980-6990` for outgoing. Each also accepts a single port
+such as `/FIREWALLPORT=6980`. Omit a switch to leave that direction alone.
+`/CURRENTUSER` cannot request rules. Exit code 10 means the plugin installed
+but at least one requested firewall rule failed. Check the setup log for details.
 
 ## Validation
 
@@ -120,7 +127,7 @@ Add `-TestFirewallRules` to compile and run `tests/installer-firewall.iss`
 with Inno Setup. It tests detached Windows rule objects in an in-memory
 collection. Neither test writes to the system firewall. To verify live behavior
 on a test PC, opt in for two different OBS folders, check both program paths
-and port scopes in `wf.msc`, change one port by rerunning setup and uninstall
+and port scopes in `wf.msc`, change one range by rerunning setup and uninstall
 each copy separately. Confirm that only the corresponding rule changes.
 
 53 checks passed for the final 0.2.5 installer:
